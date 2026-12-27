@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Security.Authentication;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -36,6 +35,12 @@ namespace BV {
             byte[] bytes = new byte[32];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
             return Convert.ToBase64String(bytes);
+        }
+
+        static Engine() {
+            // Older .NET Framework defaults may only offer TLS 1.0. This setting applies
+            // to the BV Host process, whose only HTTP destination is local Sunshine.
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         }
 
         public Engine(string root) {
@@ -80,9 +85,6 @@ namespace BV {
         string Call(string route, object body = null) {
             if (Exited) throw new IOException("Motor detenido.");
             var req = (HttpWebRequest)WebRequest.Create("https://127.0.0.1:47990/api/" + route);
-            // Legacy .NET Framework defaults may only offer TLS 1.0, rejected by Sunshine.
-            // Scope this to the local control channel and retain exact certificate pinning.
-            req.SslProtocols = SslProtocols.Tls12;
             req.Proxy = null;
             req.AllowAutoRedirect = false;
             req.Timeout = req.ReadWriteTimeout = body == null ? 5000 : 15000;
