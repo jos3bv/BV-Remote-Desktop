@@ -43,14 +43,31 @@ def pen_option():
     for _ in range(8):
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
         tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml"))
-        for row in tree.iter("node"):
-            if row.get("clickable") != "true":
+        nodes = list(tree.iter("node"))
+        print("Titles", [n.get("text") for n in nodes if n.get("resource-id") == "android:id/title"])
+        for title in nodes:
+            if "S Pen" not in title.get("text", ""):
                 continue
-            if any("S Pen · Right-click" in node.get("text", "") for node in row.iter("node")):
-                for box in row.iter("node"):
-                    if box.get("checkable") == "true":
-                        return box.get("checked") == "true", box.attrib["bounds"]
-        adb("shell", "input", "swipe", "500", "1650", "500", "800", "380")
+            # Framework preferences may put the checkbox and title in different
+            # containers, and a ListView row need not be marked clickable.
+            for row in reversed(nodes):
+                if title not in row.iter("node"):
+                    continue
+                boxes = [n for n in row.iter("node") if n.get("checkable") == "true"]
+                if len(boxes) == 1:
+                    return boxes[0].get("checked") == "true", title.attrib["bounds"]
+                if row.get("class") == "android.widget.ListView":
+                    break
+            print("Preference", ET.tostring(tree, encoding="unicode"))
+        scroll = next((n for n in nodes if n.get("scrollable") == "true"), None)
+        if scroll is None:
+            print(ET.tostring(tree, encoding="unicode"))
+            break
+        left, top, right, bottom = map(int, re.findall(r"\d+", scroll.attrib["bounds"]))
+        x = str((left + right) // 2)
+        step = (bottom - top) // 4
+        adb("shell", "input", "swipe", x, str(bottom - step), x, str(top + step), "700")
+        time.sleep(0.6)
     raise RuntimeError("Missing S Pen preference")
 
 

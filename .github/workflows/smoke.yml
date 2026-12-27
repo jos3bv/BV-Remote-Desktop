@@ -56,7 +56,7 @@ jobs:
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52057890018 --jq .conclusion)" = success
           gh run download 52057890018 -n BV-Client-0.1.2-alpha -D work
           mv work/BV-Client-0.1.2-alpha.apk client.apk
-          sha256sum client.apk
+          echo "056ebe7be1ad8beea8ea60cbee0540f7af7b7cfd2e65e477431e57e9fc124291  client.apk" | sha256sum -c -
           adb install client.apk
           adb shell pm list packages | grep -Fx 'package:io.github.jos3bv.client.alpha2'
       - name: Abrir equipos, ajustes y conexión manual
