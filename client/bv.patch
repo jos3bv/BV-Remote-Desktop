@@ -1,0 +1,307 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index c9cc3e4..570d03f 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,9 @@ android {
+         minSdk 21
+         targetSdk 36
+ 
+-        versionName "12.2"
+-        versionCode = 315
++        versionName "0.1-alpha"
++        versionCode = 1
++        buildConfigField "boolean", "BV_LOCAL_ONLY", "true"
+ 
+         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
+         ndk.debugSymbolLevel = 'FULL'
+@@ -49,7 +50,7 @@ android {
+                 }
+             }
+ 
+-            applicationId "com.limelight"
++            applicationId "io.github.jos3bv.client"
+             dimension "root"
+             buildConfigField "boolean", "ROOT_BUILD", "false"
+         }
+@@ -118,8 +119,8 @@ android {
+             // is to please change the applicationId before you publish.
+             //
+             // TL;DR: Leave the following line alone!
+-            applicationIdSuffix ".unofficial"
+-            resValue "string", "app_label", "Moonlight"
++            applicationIdSuffix ".alpha"
++            resValue "string", "app_label", "BV Client"
+             resValue "string", "app_label_root", "Moonlight (Root)"
+ 
+             minifyEnabled true
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index d916899..8b3e5f9 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -47,10 +47,10 @@
+         android:fullBackupContent="@xml/backup_rules"
+         android:dataExtractionRules="@xml/backup_rules_s"
+         android:networkSecurityConfig="@xml/network_security_config"
+-        android:isGame="true"
++        android:isGame="false"
+         android:banner="@drawable/atv_banner"
+-        android:appCategory="game"
+-        android:icon="@mipmap/ic_launcher"
++        android:appCategory="productivity"
++        android:icon="@drawable/bv_display"
+         android:installLocation="auto"
+         android:gwpAsanMode="always"
+         android:localeConfig="@xml/locales_config"
+diff --git a/app/src/main/java/com/limelight/AppView.java b/app/src/main/java/com/limelight/AppView.java
+index 1337627..e04f813 100644
+--- a/app/src/main/java/com/limelight/AppView.java
++++ b/app/src/main/java/com/limelight/AppView.java
+@@ -62,6 +62,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
+     private boolean suspendGridUpdates;
+     private boolean inForeground;
+     private boolean showHiddenApps;
++    private boolean desktopStarted;
+     private HashSet<Integer> hiddenAppIds = new HashSet<>();
+ 
+     private final static int START_OR_RESUME_ID = 1;
+@@ -549,6 +550,22 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
+             public void run() {
+                 boolean updated = false;
+ 
++                // Only auto-open the dedicated BV profile after a foreground PC selection.
++                // Never quit a different running application or launch a cached entry twice.
++                if (!desktopStarted && inForeground && !isFinishing() && !isDestroyed()
++                        && !showHiddenApps && managerBinder != null && appList.size() == 1
++                        && computer.activeAddress != null && computer.serverCert != null
++                        && computer.state == ComputerDetails.State.ONLINE) {
++                    NvApp desktop = appList.get(0);
++                    if ("BV Desktop".equals(desktop.getAppName())
++                            && (computer.runningGameId == 0 || computer.runningGameId == desktop.getAppId())) {
++                        desktopStarted = true;
++                        ServerHelper.doStart(AppView.this, desktop, computer, managerBinder);
++                        finish();
++                        return;
++                    }
++                }
++
+                 // First handle app updates and additions
+                 for (NvApp app : appList) {
+                     boolean foundExistingApp = false;
+diff --git a/app/src/main/java/com/limelight/computers/ComputerManagerService.java b/app/src/main/java/com/limelight/computers/ComputerManagerService.java
+index 990a895..b01b7da 100644
+--- a/app/src/main/java/com/limelight/computers/ComputerManagerService.java
++++ b/app/src/main/java/com/limelight/computers/ComputerManagerService.java
+@@ -331,6 +331,10 @@ public class ComputerManagerService extends Service {
+     }
+ 
+     private void populateExternalAddress(ComputerDetails details) {
++        // BV Alpha operates locally without contacting a STUN service.
++        if (com.limelight.BuildConfig.BV_LOCAL_ONLY) {
++            return;
++        }
+         boolean boundToNetwork = false;
+         boolean activeNetworkIsVpn = NetHelper.isActiveNetworkVpn(this);
+         ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+diff --git a/app/src/main/java/com/limelight/grid/PcGridAdapter.java b/app/src/main/java/com/limelight/grid/PcGridAdapter.java
+index 91e313f..20ad656 100644
+--- a/app/src/main/java/com/limelight/grid/PcGridAdapter.java
++++ b/app/src/main/java/com/limelight/grid/PcGridAdapter.java
+@@ -50,7 +50,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
+ 
+     @Override
+     public void populateView(View parentView, ImageView imgView, ProgressBar prgView, TextView txtView, ImageView overlayView, PcView.ComputerObject obj) {
+-        imgView.setImageResource(R.drawable.ic_computer);
++        imgView.setImageResource(R.drawable.bv_display);
+         if (obj.details.state == ComputerDetails.State.ONLINE) {
+             imgView.setAlpha(1.0f);
+         }
+diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
+index 7070104..909799d 100644
+--- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
++++ b/app/src/main/java/com/limelight/preferences/StreamSettings.java
+@@ -667,6 +667,14 @@ public class StreamSettings extends Activity {
+                     return true;
+                 }
+             });
++
++            // Keep upstream initialization intact before hiding controller-only panels.
++            for (String key : new String[]{"category_gamepad_settings", "category_onscreen_controls"}) {
++                Preference panel = findPreference(key);
++                if (panel != null) {
++                    screen.removePreference(panel);
++                }
++            }
+         }
+     }
+ }
+diff --git a/app/src/main/res/layout-land/activity_pc_view.xml b/app/src/main/res/layout-land/activity_pc_view.xml
+index f745fe0..bce8812 100644
+--- a/app/src/main/res/layout-land/activity_pc_view.xml
++++ b/app/src/main/res/layout-land/activity_pc_view.xml
+@@ -5,6 +5,7 @@
+     android:paddingLeft="@dimen/activity_horizontal_margin"
+     android:paddingRight="@dimen/activity_horizontal_margin"
+     android:paddingTop="@dimen/activity_vertical_margin"
++    android:background="#10141B"
+     tools:context=".PcView" >
+ 
+     <RelativeLayout
+@@ -25,8 +26,8 @@
+             android:layout_centerHorizontal="true">
+             <ProgressBar
+                 android:id="@+id/pcs_loading"
+-                android:layout_width="75dp"
+-                android:layout_height="75dp"
++                android:layout_width="36dp"
++                android:layout_height="36dp"
+                 android:indeterminate="true"/>
+             <TextView
+                 android:layout_width="wrap_content"
+@@ -45,11 +46,13 @@
+ 
+     <ImageButton
+         android:id="@+id/settingsButton"
+-        android:layout_width="70dp"
+-        android:layout_height="65dp"
++        android:padding="12dp"
++        android:tint="#69E2C0"
++        android:layout_width="52dp"
++        android:layout_height="52dp"
+         android:cropToPadding="false"
+         android:scaleType="fitXY"
+-        android:nextFocusForward="@id/helpButton"
++        android:nextFocusForward="@id/manuallyAddPc"
+         android:layout_alignParentStart="true"
+         android:layout_alignParentLeft="true"
+         android:layout_alignParentTop="true"
+@@ -58,8 +61,9 @@
+ 
+     <ImageButton
+         android:id="@+id/helpButton"
+-        android:layout_width="70dp"
+-        android:layout_height="65dp"
++        android:visibility="gone"
++        android:layout_width="52dp"
++        android:layout_height="52dp"
+         android:cropToPadding="false"
+         android:scaleType="fitXY"
+         android:nextFocusForward="@id/manuallyAddPc"
+@@ -71,8 +75,10 @@
+ 
+     <ImageButton
+         android:id="@+id/manuallyAddPc"
+-        android:layout_width="70dp"
+-        android:layout_height="65dp"
++        android:padding="12dp"
++        android:tint="#69E2C0"
++        android:layout_width="52dp"
++        android:layout_height="52dp"
+         android:cropToPadding="false"
+         android:scaleType="fitXY"
+         android:layout_alignParentStart="true"
+diff --git a/app/src/main/res/layout/activity_pc_view.xml b/app/src/main/res/layout/activity_pc_view.xml
+index 62b2b40..d5e4f96 100644
+--- a/app/src/main/res/layout/activity_pc_view.xml
++++ b/app/src/main/res/layout/activity_pc_view.xml
+@@ -3,6 +3,7 @@
+     xmlns:tools="http://schemas.android.com/tools"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
++    android:background="#10141B"
+     tools:context=".PcView" >
+ 
+     <RelativeLayout
+@@ -29,8 +30,8 @@
+             android:layout_centerHorizontal="true">
+             <ProgressBar
+                 android:id="@+id/pcs_loading"
+-                android:layout_width="75dp"
+-                android:layout_height="75dp"
++                android:layout_width="36dp"
++                android:layout_height="36dp"
+                 android:indeterminate="true"/>
+             <TextView
+                 android:layout_width="wrap_content"
+@@ -49,8 +50,10 @@
+ 
+     <ImageButton
+         android:id="@+id/settingsButton"
+-        android:layout_width="70dp"
+-        android:layout_height="65dp"
++        android:padding="12dp"
++        android:tint="#69E2C0"
++        android:layout_width="52dp"
++        android:layout_height="52dp"
+         android:cropToPadding="false"
+         android:scaleType="fitXY"
+         android:layout_alignParentLeft="true"
+@@ -62,8 +65,9 @@
+ 
+     <ImageButton
+         android:id="@+id/helpButton"
+-        android:layout_width="70dp"
+-        android:layout_height="65dp"
++        android:visibility="gone"
++        android:layout_width="52dp"
++        android:layout_height="52dp"
+         android:cropToPadding="false"
+         android:scaleType="fitXY"
+         android:layout_alignParentTop="true"
+@@ -75,8 +79,10 @@
+     
+     <ImageButton
+         android:id="@+id/manuallyAddPc"
+-        android:layout_width="70dp"
+-        android:layout_height="65dp"
++        android:padding="12dp"
++        android:tint="#69E2C0"
++        android:layout_width="52dp"
++        android:layout_height="52dp"
+         android:cropToPadding="false"
+         android:scaleType="fitXY"
+         android:layout_alignParentTop="true"
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 3485135..653ce17 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -48,7 +48,7 @@
+     <string name="conn_terminated_msg">La conexión ha finalizado.</string>
+     <!-- General strings -->
+     <string name="ip_hint">Dirección IP del host del ordenador</string>
+-    <string name="searching_pc">Buscando anfitriones en tu red local...\n\n Asegúrate de que Sunshine se está ejecutando en el PC anfitrión o de que GameStream está activado en los ajustes de GeForce Experience SHIELD.</string>
++    <string name="searching_pc">Buscando equipos… Abre BV Host en tu PC y conecta ambos dispositivos a la misma red.</string>
+     <string name="yes">Si</string>
+     <string name="no">No</string>
+     <string name="lost_connection">Conexión perdida</string>
+@@ -260,7 +260,7 @@
+     <string name="title_checkbox_reduce_refresh_rate">Permitir reducción de la tasa de refresco</string>
+     <string name="title_full_range">Forzar video de rango completo (Experimental)</string>
+     <string name="summary_full_range">Esto provocará la pérdida de detalles en las áreas claras y oscuras si su dispositivo no muestra correctamente el contenido de video de rango completo.</string>
+-    <string name="pair_pairing_help">Si el ordenador anfitrión está ejecutando Sunshine, navegue a la interfaz web de Sunshine para ingresar el PIN.</string>
++    <string name="pair_pairing_help">Abre BV Host desde la bandeja de Windows y escribe el código de esta tablet.</string>
+     <string name="pcview_menu_eol">Fin de servicio de NVIDIA GameStream</string>
+     <string name="fps_suffix_fps">FPS</string>
+     <string name="title_native_fps_dialog">Advertencia sobre FPS nativos</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index b20e8be..8936248 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -39,7 +39,7 @@
+     <string name="pair_pc_ingame">Computer is currently in a game. You must close the game before pairing.</string>
+     <string name="pair_pairing_title">Pairing</string>
+     <string name="pair_pairing_msg">Please enter the following PIN on the target PC:</string>
+-    <string name="pair_pairing_help">If your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.</string>
++    <string name="pair_pairing_help">Open BV Host from the system tray and enter the code for this tablet.</string>
+     <string name="pair_incorrect_pin">Incorrect PIN</string>
+     <string name="pair_fail">Pairing failed</string>
+     <string name="pair_already_in_progress">Pairing already in progress</string>
+@@ -95,8 +95,7 @@
+ 
+     <!-- General strings -->
+     <string name="ip_hint">IP address of host PC</string>
+-    <string name="searching_pc">Searching for host PCs on your local network…\n\n
+-        Ensure Sunshine is running on your host PC or GameStream is enabled in the GeForce Experience SHIELD settings.</string>
++    <string name="searching_pc">Looking for computers… Open BV Host on your PC and connect both devices to the same network.</string>
+     <string name="yes">Yes</string>
+     <string name="no">No</string>
+     <string name="lost_connection">Lost connection to PC</string>
