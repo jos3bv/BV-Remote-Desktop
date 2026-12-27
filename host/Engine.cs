@@ -57,7 +57,7 @@ namespace BV {
                 if (!SetInformationJobObject(job, 9, limits, limits.Length))
                     throw new InvalidOperationException("No se pudo proteger el cierre del motor.");
                 child = Process.Start(new ProcessStartInfo(Path.Combine(root, "sunshine.exe")) {
-                    WorkingDirectory = root, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden
+                    WorkingDirectory = root, UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden
                 });
                 if (!AssignProcessToJobObject(job, child.Handle)) {
                     child.Kill();
@@ -74,7 +74,7 @@ namespace BV {
             var req = (HttpWebRequest)WebRequest.Create("https://127.0.0.1:47990/api/" + route);
             req.Proxy = null;
             req.AllowAutoRedirect = false;
-            req.Timeout = req.ReadWriteTimeout = 5000;
+            req.Timeout = req.ReadWriteTimeout = body == null ? 5000 : 15000;
             req.Headers[HttpRequestHeader.Authorization] = auth;
             byte[] pinned = new X509Certificate2(certificate).RawData;
             req.ServerCertificateValidationCallback = (sender, cert, chain, errors) =>
