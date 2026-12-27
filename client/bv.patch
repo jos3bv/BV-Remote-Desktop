@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index c9cc3e4..570d03f 100644
+index c9cc3e4..d7de11e 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -11,8 +11,9 @@ android {
@@ -8,8 +8,8 @@ index c9cc3e4..570d03f 100644
  
 -        versionName "12.2"
 -        versionCode = 315
-+        versionName "0.1-alpha"
-+        versionCode = 1
++        versionName "0.1.2-alpha"
++        versionCode = 2
 +        buildConfigField "boolean", "BV_LOCAL_ONLY", "true"
  
          // Generate native debug symbols to allow Google Play to symbolicate our native crashes
@@ -29,8 +29,8 @@ index c9cc3e4..570d03f 100644
              // TL;DR: Leave the following line alone!
 -            applicationIdSuffix ".unofficial"
 -            resValue "string", "app_label", "Moonlight"
-+            applicationIdSuffix ".alpha"
-+            resValue "string", "app_label", "BV Client"
++            applicationIdSuffix ".alpha2"
++            resValue "string", "app_label", "BV Client 0.1.2"
              resValue "string", "app_label_root", "Moonlight (Root)"
  
              minifyEnabled true
@@ -87,6 +87,102 @@ index 1337627..e04f813 100644
                  // First handle app updates and additions
                  for (NvApp app : appList) {
                      boolean foundExistingApp = false;
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index 8d369b3..26e0c9d 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -93,6 +93,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
+         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
+     private int lastButtonState = 0;
++    private final PenShortcut penShortcut = new PenShortcut((x, y, width, height) -> {
++        this.conn.sendMousePosition(x, y, width, height);
++        this.conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
++        this.conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
++    });
+ 
+     // Only 2 touches are supported
+     private final TouchContext[] touchContextMap = new TouchContext[2];
+@@ -741,6 +746,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+     @Override
+     public void onWindowFocusChanged(boolean hasFocus) {
+         super.onWindowFocusChanged(hasFocus);
++        if (!hasFocus) penShortcut.reset();
+ 
+         // We can't guarantee the state of modifiers keys which may have
+         // lifted while focus was not on us. Clear the modifier state.
+@@ -1062,6 +1068,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+     @Override
+     protected void onPause() {
++        penShortcut.reset();
+         if (isFinishing()) {
+             // Stop any further input device notifications before we lose focus (and pointer capture)
+             if (controllerHandler != null) {
+@@ -1148,6 +1155,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+     }
+ 
+     private void setInputGrabState(boolean grab) {
++        if (!grab) penShortcut.reset();
+         // Grab/ungrab the mouse cursor
+         if (grab) {
+             inputCaptureProvider.enableCapture();
+@@ -1326,6 +1334,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+     @Override
+     public boolean handleKeyDown(KeyEvent event) {
++        if (event.getKeyCode() == KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY && grabbedInput
++                && prefConfig.penHoverClick && inputCaptureProvider.isCapturingActive()
++                && penShortcut.key(event)) {
++            return true;
++        }
++
+         // Pass-through virtual navigation keys
+         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
+             return false;
+@@ -1408,6 +1422,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+     @Override
+     public boolean handleKeyUp(KeyEvent event) {
++        if (event.getKeyCode() == KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY && grabbedInput
++                && prefConfig.penHoverClick && inputCaptureProvider.isCapturingActive()
++                && penShortcut.key(event)) {
++            return true;
++        }
++
+         // Pass-through virtual navigation keys
+         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
+             return false;
+@@ -1664,7 +1684,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+     private boolean sendPenEventForPointer(View view, MotionEvent event, byte eventType, byte toolType, int pointerIndex) {
+         byte penButtons = 0;
+-        if ((event.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) {
++        if (!penShortcut.suppressBarrel() && (event.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) {
+             penButtons |= MoonBridge.LI_PEN_BUTTON_PRIMARY;
+         }
+         if ((event.getButtonState() & MotionEvent.BUTTON_STYLUS_SECONDARY) != 0) {
+@@ -1841,6 +1861,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+                     return true;
+                 }
+ 
++                if (prefConfig.penHoverClick && event.getPointerCount() > 0
++                        && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
++                    float dx = view == streamView ? 0 : streamView.getX();
++                    float dy = view == streamView ? 0 : streamView.getY();
++                    if (penShortcut.motion(event, dx, dy, streamView.getWidth(), streamView.getHeight())) {
++                        return true;
++                    }
++                    // A non-pen host may fall back to the mouse path. Avoid a second right click.
++                    if (penShortcut.suppressBarrel()) {
++                        buttonState &= ~PenShortcut.PRIMARY;
++                        changedButtons = buttonState ^ lastButtonState;
++                    }
++                }
++
+                 // Always update the position before sending any button events. If we're
+                 // dealing with a stylus without hover support, our position might be
+                 // significantly different than before.
 diff --git a/app/src/main/java/com/limelight/computers/ComputerManagerService.java b/app/src/main/java/com/limelight/computers/ComputerManagerService.java
 index 990a895..b01b7da 100644
 --- a/app/src/main/java/com/limelight/computers/ComputerManagerService.java
@@ -115,6 +211,26 @@ index 91e313f..20ad656 100644
          if (obj.details.state == ComputerDetails.State.ONLINE) {
              imgView.setAlpha(1.0f);
          }
+diff --git a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
+index 8ed01e3..78222cc 100644
+--- a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
++++ b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
+@@ -145,6 +145,7 @@ public class PreferenceConfiguration {
+     public boolean vibrateOsc;
+     public boolean vibrateFallbackToDevice;
+     public int vibrateFallbackToDeviceStrength;
++    public boolean penHoverClick;
+     public boolean touchscreenTrackpad;
+     public MoonBridge.AudioConfiguration audioConfiguration;
+     public int framePacing;
+@@ -592,6 +593,7 @@ public class PreferenceConfiguration {
+         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);
+         config.vibrateFallbackToDeviceStrength = prefs.getInt(VIBRATE_FALLBACK_STRENGTH_PREF_STRING, DEFAULT_VIBRATE_FALLBACK_STRENGTH);
+         config.flipFaceButtons = prefs.getBoolean(FLIP_FACE_BUTTONS_PREF_STRING, DEFAULT_FLIP_FACE_BUTTONS);
++        config.penHoverClick = prefs.getBoolean("bv_pen_hover_click", true);
+         config.touchscreenTrackpad = prefs.getBoolean(TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
+         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
+         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
 diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
 index 7070104..909799d 100644
 --- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
@@ -261,7 +377,7 @@ index 62b2b40..d5e4f96 100644
          android:scaleType="fitXY"
          android:layout_alignParentTop="true"
 diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
-index 3485135..653ce17 100644
+index 3485135..e5f75a9 100644
 --- a/app/src/main/res/values-es/strings.xml
 +++ b/app/src/main/res/values-es/strings.xml
 @@ -48,7 +48,7 @@
@@ -282,8 +398,15 @@ index 3485135..653ce17 100644
      <string name="pcview_menu_eol">Fin de servicio de NVIDIA GameStream</string>
      <string name="fps_suffix_fps">FPS</string>
      <string name="title_native_fps_dialog">Advertencia sobre FPS nativos</string>
+@@ -285,4 +285,6 @@
+     <string name="title_seekbar_vibrate_fallback_strength">Ajustar la intensidad del ruido emulado</string>
+     <string name="summary_seekbar_vibrate_fallback_strength">Amplifica o reduce la intensidad de la vibración de tu dispositivo</string>
+     <string name="suffix_seekbar_vibrate_fallback_strength">%</string>
++    <string name="bv_pen_click">S Pen · Clic derecho en el aire</string>
++    <string name="bv_pen_click_detail">Pulsa el botón lateral sin tocar la pantalla. Desactiva esta opción para usar el botón nativo del lápiz.</string>
+ </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index b20e8be..8936248 100644
+index b20e8be..3a23294 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -39,7 +39,7 @@
@@ -305,3 +428,26 @@ index b20e8be..8936248 100644
      <string name="yes">Yes</string>
      <string name="no">No</string>
      <string name="lost_connection">Lost connection to PC</string>
+@@ -303,4 +302,6 @@
+     <string name="analogscroll_none">None (both sticks move the mouse)</string>
+     <string name="analogscroll_right">Right analog stick</string>
+     <string name="analogscroll_left">Left analog stick</string>
++    <string name="bv_pen_click">S Pen · Right-click while hovering</string>
++    <string name="bv_pen_click_detail">Press the side button above the screen. Turn off to use the native pen button.</string>
+ </resources>
+diff --git a/app/src/main/res/xml/preferences.xml b/app/src/main/res/xml/preferences.xml
+index 5b09082..1bbfeb4 100644
+--- a/app/src/main/res/xml/preferences.xml
++++ b/app/src/main/res/xml/preferences.xml
+@@ -129,6 +129,11 @@
+     </PreferenceCategory>
+     <PreferenceCategory android:title="@string/category_input_settings"
+         android:key="category_input_settings">
++        <CheckBoxPreference
++            android:key="bv_pen_hover_click"
++            android:title="@string/bv_pen_click"
++            android:summary="@string/bv_pen_click_detail"
++            android:defaultValue="true" />
+         <CheckBoxPreference
+             android:key="checkbox_touchscreen_trackpad"
+             android:title="@string/title_checkbox_touchscreen_trackpad"

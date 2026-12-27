@@ -12,10 +12,11 @@ git -C work/source/Moonlight apply "$PWD/client/bv.patch"
 app=work/source/Moonlight/app/src/main
 mkdir -p "$app/assets" "$app/res/drawable"
 cp work/source/Moonlight/LICENSE.txt "$app/assets/GPL-3.0.txt"
+cp client/PenShortcut.java "$app/java/com/limelight/"
 cp NOTICE.md "$app/assets/"
 python3 scripts/icon.py "$app/res/drawable/bv_display.xml"
-tar -czf out/BV-Source-0.1-alpha.tar.gz --exclude=.git -C work/source .
-tar -tzf out/BV-Source-0.1-alpha.tar.gz > work/contents.txt
+tar -czf out/BV-Source-0.1.2-alpha.tar.gz --exclude=.git -C work/source .
+tar -tzf out/BV-Source-0.1.2-alpha.tar.gz > work/contents.txt
 grep -Fx './BV/host/Engine.cs' work/contents.txt
 grep -Fx './Sunshine/src/stream.cpp' work/contents.txt
 grep -Fx './Moonlight/app/src/main/jni/moonlight-core/moonlight-common-c/src/InputStream.c' work/contents.txt

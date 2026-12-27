@@ -27,7 +27,7 @@ jobs:
         run: bash scripts/client.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: BV-Client-0.1-alpha
-          path: out/BV-Client-0.1-alpha.apk
+          name: BV-Client-0.1.2-alpha
+          path: out/BV-Client-0.1.2-alpha.apk
           if-no-files-found: error
           compression-level: 0
