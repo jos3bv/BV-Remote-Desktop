@@ -33,6 +33,11 @@ class WindowCheck {
             .Any(x => x.Port == 47990), "Local listener", status);
         if (!baseline) {
             await Until(() => status.Text.StartsWith("Abre BV Client"), "Startup", status);
+            if (Field<Label>(form, "route").Text != "Solo red local" ||
+                Field<Button>(form, "remote").Text != "Activar conexión remota" ||
+                Field<object>(form, "access") != null)
+                throw new Exception("Remote access must start disabled");
+            Console.WriteLine("PASS: remote access off by default after upgrade");
             form.Close(); // UserClosing hides BV Host in the tray.
             if (form.Visible) throw new Exception("Window did not hide");
         }
@@ -62,10 +67,14 @@ class WindowCheck {
                 code.Text = pin;
                 if (!pair.Enabled) throw new Exception("Pair button inactive");
                 pair.PerformClick();
-                await Until(() => client.HasExited && status.Text.StartsWith("Código enviado"), "Submit", status);
+                // The transient status lasts seven seconds. A slow TLS client can finish later.
+                // Verify both events in order even if their visible windows do not overlap.
+                await Until(() => status.Text.StartsWith("Código enviado"), "Submit", status);
+                Console.WriteLine("PASS: local pairing submitted through the window");
+                await Until(() => client.HasExited, "Authenticated desktop listing", status);
                 if (client.ExitCode != 0 || offers.Items.Count != 0 || code.Text != "")
                     throw new Exception("Pairing failed or PIN remained on screen");
-                Console.WriteLine("0.1.1 passed: tray polling, reopen, PIN preservation, Pair click and authenticated desktop.");
+                Console.WriteLine("0.2.0 passed: tray polling, reopen, PIN preservation, Pair click and authenticated desktop.");
             } finally {
                 if (!client.HasExited) client.Kill();
             }
