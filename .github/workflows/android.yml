@@ -22,7 +22,7 @@ jobs:
         with:
           packages: platform-tools
       - name: SDK y NDK
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;29.0.14206865'
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;29.0.14206865'
       - name: Compilar, firmar y comprobar APK
         run: bash scripts/client.sh
       - uses: actions/upload-artifact@v4
