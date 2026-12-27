@@ -1,0 +1,44 @@
+name: BV · Publicar actualización de Android
+on:
+  push:
+    tags: ['v0.1.2-alpha']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verificar compilación y pruebas del lápiz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: "52057890018"
+          TEST_RUN: "52058335707"
+        run: |
+          set -euo pipefail
+          build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN")
+          test_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN")
+          jq -e '.conclusion=="success" and .path==".github/workflows/android.yml" and .head_branch=="main"' <<<"$build"
+          jq -e '.conclusion=="success" and .path==".github/workflows/smoke.yml" and .head_branch=="main"' <<<"$test_run"
+          git diff --exit-code "$(jq -r .head_sha <<<"$build")" HEAD -- client scripts/client.sh scripts/icon.py .github/workflows/android.yml NOTICE.md
+          git diff --exit-code "$(jq -r .head_sha <<<"$test_run")" HEAD -- client tests/ui .github/workflows/smoke.yml
+          gh run download "$BUILD_RUN" -n BV-Client-0.1.2-alpha -D out
+          echo "056ebe7be1ad8beea8ea60cbee0540f7af7b7cfd2e65e477431e57e9fc124291  out/BV-Client-0.1.2-alpha.apk" | sha256sum -c -
+      - name: Preparar fuentes con el cambio de lápiz
+        run: |
+          bash scripts/sources.sh
+          tar xOf out/BV-Source-0.1.2-alpha.tar.gz ./Moonlight/app/src/main/java/com/limelight/PenShortcut.java | cmp - client/PenShortcut.java
+      - name: Publicar APK probado y fuentes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          sha256sum BV-* > SHA256SUMS-0.1.2-alpha.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title 'BV Client · Alpha 0.1.2' --notes-file ../docs/ALPHA-0.1.2.md BV-* SHA256SUMS-0.1.2-alpha.txt
