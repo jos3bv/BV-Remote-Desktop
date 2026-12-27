@@ -18,6 +18,19 @@ namespace BV {
         public override string ToString() { return address; }
     }
 
+    public sealed class Policy {
+        public string lan_encryption_mode { get; set; }
+        public string wan_encryption_mode { get; set; }
+        public string origin_web_ui_allowed { get; set; }
+        public string upnp { get; set; }
+        public string port { get; set; }
+
+        public bool AllowsRemote() {
+            return lan_encryption_mode == "2" && wan_encryption_mode == "2" &&
+                origin_web_ui_allowed == "pc" && upnp == "disabled" && (port == null || port == "47989");
+        }
+    }
+
     public sealed class Client {
         public bool enabled { get; set; }
     }
@@ -156,6 +169,10 @@ namespace BV {
                 try { child.Kill(); child.WaitForExit(3000); }
                 catch (InvalidOperationException) { }
             }
+        }
+
+        public bool RemotePolicyOK() {
+            return new JavaScriptSerializer().Deserialize<Policy>(Call("config")).AllowsRemote();
         }
 
         public bool HasClient() {

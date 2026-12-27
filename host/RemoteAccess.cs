@@ -45,6 +45,7 @@ namespace BV {
             request.Proxy = null;
             request.AllowAutoRedirect = false;
             request.KeepAlive = false;
+            request.ServicePoint.Expect100Continue = false;
             request.Timeout = request.ReadWriteTimeout = 2000;
             if (body != null) {
                 request.Method = "POST";
@@ -155,6 +156,7 @@ namespace BV {
     sealed class RemoteAccess : IDisposable {
         readonly IGateway gateway;
         readonly DateTime deadline = DateTime.UtcNow.AddHours(8);
+        public bool Expired { get { return DateTime.UtcNow >= deadline; } }
         DateTime renewBefore = DateTime.MaxValue;
         readonly string label = "BV-" + Guid.NewGuid().ToString("N").Substring(0, 12);
         readonly List<int> owned = new List<int>();

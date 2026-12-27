@@ -12,7 +12,16 @@ namespace BV {
                     try { if (engine.CheckProfile()) break; }
                     catch (Exception) { if (engine.Exited || i == 59) throw; }
                 }
-                if (!engine.CheckProfile() || engine.HasClient()) return 1;
+                if (!engine.CheckProfile() || engine.HasClient() || !engine.RemotePolicyOK()) return 1;
+                var policy = new Policy { lan_encryption_mode = "2", wan_encryption_mode = "2",
+                    upnp = "disabled", origin_web_ui_allowed = "pc" };
+                if (!policy.AllowsRemote()) return 7;
+                policy.wan_encryption_mode = "1";
+                if (policy.AllowsRemote()) return 8;
+                policy.wan_encryption_mode = "2";
+                policy.origin_web_ui_allowed = "wan";
+                if (policy.AllowsRemote()) return 9;
+                Console.WriteLine("PASS: required encryption, local management and no independent port mapping");
                 using (var client = Process.Start(new ProcessStartInfo("java",
                         "-cp work/classes;work/bc.jar;work/xml.jar com.limelight.nvstream.http.NvHTTP") {
                     UseShellExecute = false, RedirectStandardOutput = true

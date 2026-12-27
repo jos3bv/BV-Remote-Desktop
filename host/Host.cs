@@ -106,8 +106,8 @@ namespace BV {
                         Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
                         == DialogResult.Yes)
                 {
-                    if (access != null) await ChangeRemote(false);
-                    if (!IsDisposed) await Submit(engine.Revoke, "Accesos revocados.");
+                    await Submit(engine.Revoke, "Accesos revocados.");
+                    if (!IsDisposed && access != null && !changing) await ChangeRemote(false);
                 }
             };
             var menu = new ContextMenuStrip();
@@ -127,7 +127,8 @@ namespace BV {
                     tray.ShowBalloonTip(5000, Text, status.Text, ToolTipIcon.Error);
                     UpdateButtons();
                 } else {
-                    if (access != null && !busy && renewal.Elapsed.TotalSeconds >= 120) await ChangeRemote(true);
+                    if (access != null && !busy && (access.Expired || renewal.Elapsed.TotalSeconds >= 120))
+                        await ChangeRemote(!access.Expired);
                     if (!IsDisposed) await Check();
                 }
             };
@@ -174,6 +175,7 @@ namespace BV {
 
         async Task ChangeRemote(bool enable) {
             if (changing) return;
+            if (enable && access == null && (busy || !ready || engine.Exited)) return;
             changing = true;
             route.Text = enable ? "Comprobando el router…" : "Cerrando conexión remota…";
             UpdateButtons();
@@ -187,6 +189,8 @@ namespace BV {
                         current = null;
                         return closed ? "Solo red local" : "Revisa el router. No se pudo confirmar el cierre.";
                     }
+                    if (!engine.RemotePolicyOK())
+                        throw new InvalidOperationException("No se confirmó la configuración segura del motor.");
                     if (!engine.HasClient())
                         throw new InvalidOperationException("Vincula la tablet en la red local antes de activar.");
                     if (current == null) current = new RemoteAccess(Gateway.Find());
