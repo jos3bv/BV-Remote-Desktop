@@ -8,7 +8,7 @@ if ((Get-FileHash $old).Hash -ne '1e05a5502e523e48273c14498d9065413e24b6ecb243bc
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /out:work\WindowCheck.exe tests\pair\WindowCheck.cs
 if ($LASTEXITCODE) { throw 'Window test compilation failed' }
 foreach ($phase in 'baseline','upgrade') {
-    $setup = if ($phase -eq 'baseline') { $old } else { (Get-Item out/BV-Host-0.1.1-alpha-Setup.exe).FullName }
+    $setup = if ($phase -eq 'baseline') { $old } else { (Get-Item out/BV-Host-0.2.0-alpha-Setup.exe).FullName }
     $p = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
     if ($p.ExitCode) { throw "Installer failed $($p.ExitCode)" }
     & .\work\WindowCheck.exe $target $phase

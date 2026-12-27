@@ -1,4 +1,4 @@
-// BV Remote Desktop 0.1.1-alpha · GPL-3.0
+// BV Remote Desktop 0.2.0-alpha · GPL-3.0
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -18,7 +18,12 @@ namespace BV {
         public override string ToString() { return address; }
     }
 
+    public sealed class Client {
+        public bool enabled { get; set; }
+    }
+
     public sealed class Reply {
+        public Client[] named_certs { get; set; }
         public Request[] pairings { get; set; }
         public bool status { get; set; }
     }
@@ -141,14 +146,39 @@ namespace BV {
             return "No se pudo consultar el motor. [" + error.GetType().Name + "]";
         }
 
+        public bool StopStream() {
+            return new JavaScriptSerializer().Deserialize<Reply>(Call("apps/close", new { })).status;
+        }
+
+        public void StopOnFailure() {
+            // If a router fails to release a lease, stop only the supervised Sunshine child.
+            if (!Exited) {
+                try { child.Kill(); child.WaitForExit(3000); }
+                catch (InvalidOperationException) { }
+            }
+        }
+
+        public bool HasClient() {
+            var reply = new JavaScriptSerializer().Deserialize<Reply>(Call("clients/list"));
+            return reply.named_certs != null && reply.named_certs.Any(c => c.enabled);
+        }
+
+        static bool LocalRequest(Request r) {
+            IPAddress addr;
+            if (!IPAddress.TryParse(r.address, out addr)) return false;
+            if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+            return IPAddress.IsLoopback(addr) || RemoteAccess.PrivateV4(addr);
+        }
+
         public Request[] Pending() {
             var reply = new JavaScriptSerializer().Deserialize<Reply>(Call("pin"));
             if (reply.pairings == null) throw new IOException("Respuesta de emparejamiento inválida.");
-            return reply.pairings;
+            return reply.pairings.Where(LocalRequest).ToArray();
         }
 
         public bool Pair(string id, string pin) {
             if (!System.Text.RegularExpressions.Regex.IsMatch(pin, @"\A[0-9]{4}\z")) return false;
+            if (!Pending().Any(p => p.id == id)) return false;
             var data = new { pairing_id = id, pin, name = "BV Client" };
             return new JavaScriptSerializer().Deserialize<Reply>(Call("pin", data)).status;
         }

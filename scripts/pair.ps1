@@ -14,7 +14,7 @@ keytool -genkeypair -keyalg RSA -keysize 2048 -dname 'CN=BVTest' -validity 1 -st
 if ($LASTEXITCODE) { throw 'Could not create disposable certificate' }
 javac -encoding UTF-8 -d work/classes -cp 'work/bc.jar;work/xml.jar' "$source/PairingManager.java" "$source/LimelightCryptoProvider.java" tests/pair/NvHTTP.java tests/pair/LimeLog.java
 if ($LASTEXITCODE) { throw 'JVM adapter compilation failed' }
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 /reference:System.Web.Extensions.dll /out:work\PairCheck.exe host\Engine.cs tests\pair\PairCheck.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 /reference:System.Web.Extensions.dll /out:work\PairCheck.exe /reference:System.Xml.Linq.dll host\RemoteAccess.cs host\Engine.cs tests\pair\PairCheck.cs
 if ($LASTEXITCODE) { throw 'Test compilation failed' }
 & .\work\PairCheck.exe $target
 if ($LASTEXITCODE) { throw "Pairing check failed at stage $LASTEXITCODE" }

@@ -1,7 +1,7 @@
 [Setup]
 AppId=BVRemoteDesktop.Host.Alpha
 AppName=BV Host
-AppVersion=0.1.1-alpha
+AppVersion=0.2.0-alpha
 AppPublisher=BV Remote Desktop
 AppSupportURL=https://github.com/jos3bv/BV-Remote-Desktop
 DefaultDirName={localappdata}\Programs\BV Host
@@ -15,7 +15,7 @@ AppMutex=Local\BVHostAlpha
 SetupIconFile=..\work\display.ico
 UninstallDisplayIcon={app}\BVHost.exe
 OutputDir=..\out
-OutputBaseFilename=BV-Host-0.1.1-alpha-Setup
+OutputBaseFilename=BV-Host-0.2.0-alpha-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

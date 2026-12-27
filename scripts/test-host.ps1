@@ -1,7 +1,7 @@
 # Only for clean disposable Windows runners. Never use a live user installation.
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $env:RUNNER_TEMP 'BV test'
-$installer = Get-Item out/BV-Host-0.1.1-alpha-Setup.exe
+$installer = Get-Item out/BV-Host-0.2.0-alpha-Setup.exe
 $p = Start-Process $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
 if ($p.ExitCode) { throw "Setup failed $($p.ExitCode)" }
 $exe = "$target\Sunshine\sunshine.exe"
@@ -16,3 +16,8 @@ if ($check.ExitCode) {
 "Verified authenticated local API, desktop profile and pending pairings."
 $uninstall = Start-Process "$target\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($uninstall.ExitCode -or (Test-Path $exe)) { throw 'Uninstall failed' }
+
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 /reference:System.Xml.Linq.dll /out:work\RemoteCheck.exe host\RemoteAccess.cs tests\pair\RemoteCheck.cs
+if ($LASTEXITCODE) { throw 'Remote test compilation failed' }
+& .\work\RemoteCheck.exe
+if ($LASTEXITCODE) { throw 'Remote test failed' }

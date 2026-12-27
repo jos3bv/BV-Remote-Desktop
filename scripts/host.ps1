@@ -31,7 +31,7 @@ $pen.Dispose()
 $canvas.Dispose()
 $bitmap.Dispose()
 
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:work\display.ico /reference:System.Web.Extensions.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /out:work\stage\BVHost.exe host\Host.cs host\Engine.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:work\display.ico /reference:System.Web.Extensions.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /out:work\stage\BVHost.exe /reference:System.Xml.Linq.dll host\Host.cs host\Engine.cs host\RemoteAccess.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }

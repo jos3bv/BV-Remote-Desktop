@@ -12,7 +12,7 @@ namespace BV {
                     try { if (engine.CheckProfile()) break; }
                     catch (Exception) { if (engine.Exited || i == 59) throw; }
                 }
-                if (!engine.CheckProfile()) return 1;
+                if (!engine.CheckProfile() || engine.HasClient()) return 1;
                 using (var client = Process.Start(new ProcessStartInfo("java",
                         "-cp work/classes;work/bc.jar;work/xml.jar com.limelight.nvstream.http.NvHTTP") {
                     UseShellExecute = false, RedirectStandardOutput = true
@@ -25,7 +25,7 @@ namespace BV {
                         if (offers.Length != 1 || offers[0].address != "127.0.0.1") return 2;
                         if (!engine.Pair(offers[0].id, code)) return 3;
                         if (!client.WaitForExit(20000) || client.ExitCode != 0) return 4;
-                        if (!engine.Revoke() || engine.Pending().Length != 0) return 5;
+                        if (!engine.HasClient() || !engine.StopStream() || !engine.Revoke() || engine.HasClient() || engine.Pending().Length != 0) return 5;
                         Console.WriteLine("Moonlight pairing, mutual TLS, desktop listing and revocation succeeded.");
                         return 0;
                     }

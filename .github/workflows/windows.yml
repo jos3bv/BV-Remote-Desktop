@@ -29,7 +29,7 @@ jobs:
         run: ./scripts/window-host.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: BV-Host-0.1.1-alpha
-          path: out/BV-Host-0.1.1-alpha-Setup.exe
+          name: BV-Host-0.2.0-alpha
+          path: out/BV-Host-0.2.0-alpha-Setup.exe
           if-no-files-found: error
           compression-level: 0

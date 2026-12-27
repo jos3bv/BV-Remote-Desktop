@@ -1,4 +1,4 @@
-// BV Remote Desktop 0.1.1-alpha · GPL-3.0
+// BV Remote Desktop 0.2.0-alpha · GPL-3.0
 using System;
 using System.Drawing;
 using System.IO;
@@ -8,8 +8,8 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("BV Host")]
-[assembly: System.Reflection.AssemblyVersion("0.1.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.1.1-alpha")]
+[assembly: System.Reflection.AssemblyVersion("0.2.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.2.0-alpha")]
 
 namespace BV {
     sealed class Host : Form {
@@ -20,6 +20,11 @@ namespace BV {
         readonly TextBox code = new TextBox();
         readonly Button pair = new Button();
         readonly Button refresh = new Button();
+        readonly Button remote = new Button();
+        readonly Label route = new Label();
+        RemoteAccess access;
+        bool changing, closeAfterChange;
+        readonly System.Diagnostics.Stopwatch renewal = new System.Diagnostics.Stopwatch();
         readonly Button revoke = new Button();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1800 };
         bool quitting, busy, checking, ready;
@@ -33,12 +38,12 @@ namespace BV {
 
         Host(Engine engine) {
             this.engine = engine;
-            Text = "BV Host   ·   Alpha 0.1.1";
+            Text = "BV Host   ·   Alpha 0.2.0";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = new Font("Segoe UI", 10);
             BackColor = Color.FromArgb(16, 20, 27);
             ForeColor = Color.WhiteSmoke;
-            ClientSize = new Size(410, 315);
+            ClientSize = new Size(410, 386);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
@@ -65,7 +70,28 @@ namespace BV {
             requests.Enabled = code.Enabled = pair.Enabled = revoke.Enabled = false;
             AcceptButton = pair;
             var hint = new Label { Text = "Al cerrar, BV Host sigue activo en la bandeja.", ForeColor = Color.Silver };
-            hint.SetBounds(24, 278, 365, 30);
+            ButtonStyle(remote, "Activar conexión remota", 24, 276, 361, 34);
+            remote.Enabled = false;
+            route.SetBounds(24, 314, 362, 40);
+            route.ForeColor = Mint;
+            route.Text = "Solo red local";
+            Controls.Add(route);
+            hint.SetBounds(24, 354, 365, 30);
+            remote.Click += async delegate {
+                if (access == null && new System.Security.Principal.WindowsPrincipal(
+                        System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(
+                        System.Security.Principal.WindowsBuiltInRole.Administrator)) {
+                    route.Text = "Para acceso remoto, abre BV Host sin elevar permisos.";
+                    return;
+                }
+                if (access == null && MessageBox.Show(this,
+                    "Solo en tu red de confianza. Se abrirán temporalmente los puertos de transmisión " +
+                    "en Internet mediante UPnP durante un máximo de 8 h. La identificación inicial del PC será pública. " +
+                    "Todos los equipos vinculados podrán acceder. Al desactivar se detendrá la transmisión. ¿Continuar?",
+                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                    != DialogResult.Yes) return;
+                await ChangeRemote(access == null);
+            };
             Controls.AddRange(new Control[] { title, status, requests, code, hint });
             refresh.Click += async delegate { await Check(); };
             pair.Click += async delegate {
@@ -79,7 +105,10 @@ namespace BV {
                 if (MessageBox.Show(this, "Se cerrará la sesión y se revocarán todos los accesos. ¿Continuar?",
                         Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
                         == DialogResult.Yes)
-                    await Submit(engine.Revoke, "Accesos revocados.");
+                {
+                    if (access != null) await ChangeRemote(false);
+                    if (!IsDisposed) await Submit(engine.Revoke, "Accesos revocados.");
+                }
             };
             var menu = new ContextMenuStrip();
             menu.Items.Add("Abrir BV Host", null, delegate { Open(); });
@@ -89,13 +118,17 @@ namespace BV {
             tray.DoubleClick += delegate { Open(); };
             tray.BalloonTipClicked += delegate { Open(); };
             timer.Tick += async delegate {
+                if (changing) return;
                 if (engine.Exited) {
                     timer.Stop();
-                    status.Text = "Motor detenido. Cierra BV Host desde la bandeja y revisa si Sunshine está abierto.";
+                    if (access != null) await ChangeRemote(false);
+                    if (IsDisposed) return;
+                    status.Text = "Motor detenido. Si usaste acceso remoto, revisa UPnP en el router antes de reiniciar.";
                     tray.ShowBalloonTip(5000, Text, status.Text, ToolTipIcon.Error);
                     UpdateButtons();
                 } else {
-                    await Check();
+                    if (access != null && !busy && renewal.Elapsed.TotalSeconds >= 120) await ChangeRemote(true);
+                    if (!IsDisposed) await Check();
                 }
             };
             Shown += async delegate { timer.Start(); await Check(); };
@@ -104,6 +137,10 @@ namespace BV {
                     e.Cancel = true;
                     code.Clear();
                     Hide();
+                } else if ((access != null || changing) && e.CloseReason == CloseReason.UserClosing) {
+                    e.Cancel = true;
+                    closeAfterChange = true;
+                    if (!changing) BeginInvoke(new Action(async delegate { await ChangeRemote(false); }));
                 }
             };
             FormClosed += delegate { timer.Dispose(); tray.Dispose(); menu.Dispose(); };
@@ -125,10 +162,64 @@ namespace BV {
             if (!busy) refresh.PerformClick();
         }
 
+        bool EndAccess(RemoteAccess current, bool disconnect) {
+            bool ok = current == null || current.Close();
+            if (disconnect && !engine.Exited) {
+                try { ok &= engine.StopStream(); }
+                catch (Exception) { ok = false; }
+            }
+            if (!ok && !engine.Exited) engine.StopOnFailure();
+            return ok;
+        }
+
+        async Task ChangeRemote(bool enable) {
+            if (changing) return;
+            changing = true;
+            route.Text = enable ? "Comprobando el router…" : "Cerrando conexión remota…";
+            UpdateButtons();
+            var current = access;
+            Exception failure = null;
+            try {
+              try {
+                string result = await Task.Run(() => {
+                    if (!enable) {
+                        bool closed = EndAccess(current, true);
+                        current = null;
+                        return closed ? "Solo red local" : "Revisa el router. No se pudo confirmar el cierre.";
+                    }
+                    if (!engine.HasClient())
+                        throw new InvalidOperationException("Vincula la tablet en la red local antes de activar.");
+                    if (current == null) current = new RemoteAccess(Gateway.Find());
+                    return "En BV Client pulsa + e introduce " + current.Renew();
+                });
+                if (IsDisposed) { if (current != null) current.Dispose(); return; }
+                access = current;
+                route.Text = result;
+                renewal.Restart();
+              } catch (Exception error) { failure = error; }
+              if (failure != null) {
+                bool closed = current == null || await Task.Run(() => EndAccess(current, access != null));
+                access = null;
+                if (IsDisposed) return;
+                route.Text = !closed ? "No se confirmó el cierre. Revisa UPnP en el router." :
+                    failure is InvalidOperationException ? failure.Message : "Falló la conexión remota. Revisa UPnP en el router.";
+                if (!Visible) tray.ShowBalloonTip(6000, "BV Host", route.Text, ToolTipIcon.Warning);
+              }
+            } finally {
+                changing = false;
+                if (!IsDisposed) {
+                    remote.Text = access == null ? "Activar conexión remota" : "Desactivar conexión remota";
+                    UpdateButtons();
+                    if (closeAfterChange) BeginInvoke(new Action(Close));
+                }
+            }
+        }
+
         void UpdateButtons() {
-            refresh.Enabled = !busy && !engine.Exited;
+            refresh.Enabled = !busy && !changing && !engine.Exited;
+            remote.Enabled = !busy && !changing && (access != null || (ready && !engine.Exited));
             revoke.Enabled = refresh.Enabled && ready;
-            requests.Enabled = revoke.Enabled && requests.Items.Count > 0;
+            requests.Enabled = access == null && revoke.Enabled && requests.Items.Count > 0;
             code.Enabled = requests.Enabled && requests.SelectedIndex >= 0;
             pair.Enabled = code.Enabled && System.Text.RegularExpressions.Regex.IsMatch(code.Text, "^[0-9]{4}$");
         }
@@ -153,7 +244,7 @@ namespace BV {
             if (offered.Length != 0) {
                 status.Text = "Comprueba la dirección de tu tablet e introduce su código de cuatro cifras.";
             } else if (DateTime.UtcNow >= resultUntil) {
-                status.Text = Waiting;
+                status.Text = access == null ? Waiting : "Conexión remota habilitada. Para vincular otro equipo, desactívala.";
             }
             UpdateButtons();
             if (changed && Visible && code.Enabled) code.Focus();
@@ -167,7 +258,7 @@ namespace BV {
                 var offered = await Task.Run(() => engine.Pending());
                 if (IsDisposed || generation != started || engine.Exited) return;
                 ready = true;
-                ShowRequests(offered);
+                ShowRequests(access == null ? offered : new Request[0]);
             } catch (Exception error) {
                 string diagnostic = Engine.Describe(error);
                 if (IsDisposed || generation != started || engine.Exited) return;
