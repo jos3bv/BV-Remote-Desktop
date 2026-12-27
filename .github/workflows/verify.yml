@@ -1,0 +1,19 @@
+name: BV · Procedencia
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verificar versiones auditadas
+        run: |
+          set -eu
+          git ls-remote https://github.com/SunshineStream/Sunshine.git refs/tags/v2026.914.233613 'refs/tags/v2026.914.233613^{}' | grep '^63d35f702ee9e362e43263742981836ec0710384'
+          git ls-remote https://github.com/moonlight-stream/moonlight-android.git refs/tags/v12.2 'refs/tags/v12.2^{}' | grep '^b48494cb96bff23d8886c4775cc4f39a1075495d'
