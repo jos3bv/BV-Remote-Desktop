@@ -1,14 +1,15 @@
-// BV Remote Desktop 0.1-alpha · GPL-3.0
+// BV Remote Desktop 0.1.1-alpha · GPL-3.0
 using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("BV Host")]
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.1-alpha")]
+[assembly: System.Reflection.AssemblyVersion("0.1.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.1.1-alpha")]
 
 namespace BV {
     sealed class Host : Form {
@@ -21,14 +22,18 @@ namespace BV {
         readonly Button refresh = new Button();
         readonly Button revoke = new Button();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1800 };
-        bool quitting, busy;
+        bool quitting, busy, checking, ready;
+        int generation;
+        readonly System.Diagnostics.Stopwatch startup = System.Diagnostics.Stopwatch.StartNew();
+        DateTime resultUntil;
+        const string Waiting = "Abre BV Client en la misma red y selecciona este equipo para vincularlo.";
 
         static readonly Color Mint = Color.FromArgb(105, 226, 192);
         static readonly Color Panel = Color.FromArgb(32, 42, 55);
 
         Host(Engine engine) {
             this.engine = engine;
-            Text = "BV Host   ·   Alpha 0.1";
+            Text = "BV Host   ·   Alpha 0.1.1";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = new Font("Segoe UI", 10);
             BackColor = Color.FromArgb(16, 20, 27);
@@ -57,7 +62,7 @@ namespace BV {
             ButtonStyle(revoke, "Desvincular todos los dispositivos", 24, 229, 361, 37);
             pair.BackColor = Mint;
             pair.ForeColor = BackColor;
-            requests.Enabled = code.Enabled = pair.Enabled = false;
+            requests.Enabled = code.Enabled = pair.Enabled = revoke.Enabled = false;
             AcceptButton = pair;
             var hint = new Label { Text = "Al cerrar, BV Host sigue activo en la bandeja.", ForeColor = Color.Silver };
             hint.SetBounds(24, 278, 365, 30);
@@ -82,13 +87,14 @@ namespace BV {
             tray = new NotifyIcon { Icon = Icon, Text = "BV Host · " + Environment.MachineName,
                 Visible = true, ContextMenuStrip = menu };
             tray.DoubleClick += delegate { Open(); };
+            tray.BalloonTipClicked += delegate { Open(); };
             timer.Tick += async delegate {
                 if (engine.Exited) {
                     timer.Stop();
                     status.Text = "Motor detenido. Cierra BV Host desde la bandeja y revisa si Sunshine está abierto.";
                     tray.ShowBalloonTip(5000, Text, status.Text, ToolTipIcon.Error);
                     UpdateButtons();
-                } else if (Visible && requests.Items.Count == 0 && !busy) {
+                } else {
                     await Check();
                 }
             };
@@ -120,58 +126,83 @@ namespace BV {
         }
 
         void UpdateButtons() {
-            refresh.Enabled = revoke.Enabled = !busy && !engine.Exited;
-            requests.Enabled = refresh.Enabled && requests.Items.Count > 0;
+            refresh.Enabled = !busy && !engine.Exited;
+            revoke.Enabled = refresh.Enabled && ready;
+            requests.Enabled = revoke.Enabled && requests.Items.Count > 0;
             code.Enabled = requests.Enabled && requests.SelectedIndex >= 0;
             pair.Enabled = code.Enabled && System.Text.RegularExpressions.Regex.IsMatch(code.Text, "^[0-9]{4}$");
         }
 
-        async Task Check() {
-            if (busy || engine.Exited) return;
-            busy = true;
-            requests.Items.Clear();
-            code.Clear();
+        void ShowRequests(Request[] offered) {
+            var previous = requests.Items.Cast<Request>().ToArray();
+            bool changed = !previous.Select(r => r.id).SequenceEqual(offered.Select(r => r.id));
+            if (changed) {
+                // A PIN belongs to one pairing ID. Never transfer it to a new request.
+                var selected = requests.SelectedItem as Request;
+                int keep = selected == null ? -1 : Array.FindIndex(offered, r => r.id == selected.id);
+                string typed = keep >= 0 ? code.Text : "";
+                requests.Items.Clear();
+                requests.Items.AddRange(offered);
+                requests.SelectedIndex = offered.Length == 1 ? 0 : keep;
+                code.Text = typed;
+                if (offered.Length != 0 && (!Visible || WindowState == FormWindowState.Minimized)) {
+                    tray.ShowBalloonTip(6000, "BV Host", "Solicitud de conexión. Abre BV Host para verificarla.",
+                        ToolTipIcon.Info);
+                }
+            }
+            if (offered.Length != 0) {
+                status.Text = "Comprueba la dirección de tu tablet e introduce su código de cuatro cifras.";
+            } else if (DateTime.UtcNow >= resultUntil) {
+                status.Text = Waiting;
+            }
             UpdateButtons();
+            if (changed && Visible && code.Enabled) code.Focus();
+        }
+
+        async Task Check() {
+            if (checking || busy || engine.Exited) return;
+            checking = true;
+            int started = generation;
             try {
                 var offered = await Task.Run(() => engine.Pending());
-                if (IsDisposed) return;
-                requests.Items.AddRange(offered);
-                if (offered.Length > 0) {
-                    status.Text = "Comprueba la dirección de tu tablet e introduce su código de cuatro cifras.";
-                    if (offered.Length == 1) requests.SelectedIndex = 0;
-                    else requests.Enabled = true;
-                } else {
-                    status.Text = "Abre BV Client en la misma red y selecciona este equipo para vincularlo.";
-                }
-            } catch (Exception) {
-                status.Text = "Esperando al motor local. Si tarda, comprueba que Sunshine no esté abierto.";
+                if (IsDisposed || generation != started || engine.Exited) return;
+                ready = true;
+                ShowRequests(offered);
+            } catch (Exception error) {
+                string diagnostic = Engine.Describe(error);
+                if (IsDisposed || generation != started || engine.Exited) return;
+                ready = false;
+                resultUntil = DateTime.MinValue;
+                requests.Items.Clear();
+                code.Clear();
+                status.Text = startup.Elapsed.TotalSeconds < 8 ? "Iniciando el escritorio…" : diagnostic;
+                UpdateButtons();
             } finally {
-                busy = false;
-                if (!IsDisposed) {
-                    UpdateButtons();
-                    requests.Enabled = refresh.Enabled && requests.Items.Count > 0;
-                    if (code.Enabled) code.Focus();
-                }
+                checking = false;
+                if (!IsDisposed) timer.Interval = Visible || !ready ? 1800 : 3500;
             }
         }
 
         async Task Submit(Func<bool> action, string success) {
             if (busy) return;
             busy = true;
+            generation++; // Discard an in-flight poll that predates this command.
+            status.Text = "Confirmando con el motor…";
             UpdateButtons();
             timer.Stop();
             try {
                 bool ok = await Task.Run(action);
                 status.Text = ok ? success : "Solicitud caducada. Vuelve a iniciar el enlace.";
-            } catch (Exception) {
-                status.Text = "No se pudo confirmar la operación. Pulsa Buscar para reintentar.";
+            } catch (Exception error) {
+                status.Text = Engine.Describe(error);
             } finally {
                 if (!IsDisposed) {
                     requests.Items.Clear();
                     code.Clear();
                     busy = false;
                     UpdateButtons();
-                    timer.Interval = 6500;
+                    resultUntil = DateTime.UtcNow.AddSeconds(7);
+                    timer.Interval = 1800;
                     timer.Start();
                 }
             }

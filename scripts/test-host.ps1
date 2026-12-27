@@ -1,7 +1,7 @@
 # Only for clean disposable Windows runners. Never use a live user installation.
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $env:RUNNER_TEMP 'BV test'
-$installer = Get-Item out/BV-Host-0.1-alpha-Setup.exe
+$installer = Get-Item out/BV-Host-0.1.1-alpha-Setup.exe
 $p = Start-Process $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
 if ($p.ExitCode) { throw "Setup failed $($p.ExitCode)" }
 $exe = "$target\Sunshine\sunshine.exe"

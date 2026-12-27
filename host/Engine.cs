@@ -1,9 +1,11 @@
-// BV Remote Desktop 0.1-alpha · GPL-3.0
+// BV Remote Desktop 0.1.1-alpha · GPL-3.0
 using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Security.Authentication;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -37,6 +39,12 @@ namespace BV {
         }
 
         public Engine(string root) {
+            // Refuse to compete with another GameStream host or send it credentials.
+            foreach (var listener in IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()) {
+                if (listener.Port == 47989 || listener.Port == 47990 || listener.Port == 47984 || listener.Port == 48010)
+                    throw new InvalidOperationException("El puerto " + listener.Port +
+                        " está ocupado. Cierra la otra instancia de Sunshine o su servicio y vuelve a abrir BV Host.");
+            }
             string cfg = Path.Combine(root, "config");
             certificate = Path.Combine(cfg, @"credentials\cacert.pem");
             string password = RandomString(), salt = RandomString();
@@ -72,11 +80,17 @@ namespace BV {
         string Call(string route, object body = null) {
             if (Exited) throw new IOException("Motor detenido.");
             var req = (HttpWebRequest)WebRequest.Create("https://127.0.0.1:47990/api/" + route);
+            // Legacy .NET Framework defaults may only offer TLS 1.0, rejected by Sunshine.
+            // Scope this to the local control channel and retain exact certificate pinning.
+            req.SslProtocols = SslProtocols.Tls12;
             req.Proxy = null;
             req.AllowAutoRedirect = false;
             req.Timeout = req.ReadWriteTimeout = body == null ? 5000 : 15000;
             req.Headers[HttpRequestHeader.Authorization] = auth;
-            byte[] pinned = new X509Certificate2(certificate).RawData;
+            byte[] pinned;
+            using (var local = new X509Certificate2(File.ReadAllBytes(certificate))) {
+                pinned = local.RawData;
+            }
             req.ServerCertificateValidationCallback = (sender, cert, chain, errors) =>
                 cert != null && pinned.SequenceEqual(cert.GetRawCertData());
             if (body != null) {
@@ -91,6 +105,38 @@ namespace BV {
                 if (response.StatusCode != HttpStatusCode.OK) throw new IOException("Respuesta local inesperada.");
                 return reader.ReadToEnd();
             }
+        }
+
+        // Keep error messages safe to share. Do not log URLs, credentials, PINs or response bodies.
+        public static string Describe(Exception error) {
+            var web = error as WebException;
+            if (web != null) {
+                using (var response = web.Response as HttpWebResponse) {
+                    if (response != null) {
+                        return "Acceso local rechazado (HTTP " + (int)response.StatusCode +
+                            "). Sal desde la bandeja y vuelve a abrir BV Host.";
+                    }
+                }
+                switch (web.Status) {
+                    case WebExceptionStatus.TrustFailure:
+                        return "El certificado local no coincide. Comprueba si hay otro Sunshine activo. [CERT]";
+                    case WebExceptionStatus.SecureChannelFailure:
+                        return "No se pudo iniciar TLS 1.2 con el motor. [TLS]";
+                    case WebExceptionStatus.ConnectFailure:
+                        return "El motor no responde en 127.0.0.1:47990. [CONEXIÓN]";
+                    case WebExceptionStatus.Timeout:
+                        return "El motor tardó demasiado en responder. Pulsa Buscar. [TIEMPO]";
+                    default:
+                        return "Error de comunicación local. [" + web.Status + "]";
+                }
+            }
+            if (error is FileNotFoundException || error is DirectoryNotFoundException)
+                return "El motor no ha creado su certificado local. [ARCHIVO]";
+            if (error is UnauthorizedAccessException)
+                return "Windows impide leer el certificado local. [PERMISOS]";
+            if (error is CryptographicException)
+                return "El certificado del motor no se pudo leer. [CERT-LECTURA]";
+            return "No se pudo consultar el motor. [" + error.GetType().Name + "]";
         }
 
         public Request[] Pending() {
