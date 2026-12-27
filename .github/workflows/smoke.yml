@@ -6,6 +6,7 @@ on:
     paths: ['tests/ui/**', '.github/workflows/smoke.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   launch:
     runs-on: ubuntu-latest
@@ -17,12 +18,12 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-      - name: Verificar APK publicado e iniciar dispositivo virtual
+      - name: Preparar el emulador con el cliente anterior
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 https://github.com/jos3bv/BV-Remote-Desktop/releases/download/v0.1-alpha/BV-Client-0.1-alpha.apk -o client.apk
-          echo "7044f9709276d26b43294ca74025d7e95d7766722775986df321f3362b1da1b1  client.apk" | sha256sum -c -
-          sdkmanager 'emulator' 'system-images;android-34;default;x86_64'
+          curl -fsSL --retry 3 https://github.com/jos3bv/BV-Remote-Desktop/releases/download/v0.1-alpha/BV-Client-0.1-alpha.apk -o previous.apk
+          echo "7044f9709276d26b43294ca74025d7e95d7766722775986df321f3362b1da1b1  previous.apk" | sha256sum -c -
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'emulator' 'system-images;android-34;default;x86_64'
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd -f -d pixel -n bv -p "$ANDROID_AVD_HOME/bv.avd" -k 'system-images;android-34;default;x86_64'
@@ -39,7 +40,25 @@ jobs:
           timeout 60 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
+          adb install previous.apk
+          adb shell pm list packages | grep -Fx 'package:io.github.jos3bv.client.alpha'
+      - name: Simular eventos nativos de lápiz y botón lateral
+        run: bash tests/ui/pen.sh
+      - name: Descargar el cliente de prueba firmado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..32}; do
+            result=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52057890018 --jq .status)
+            if [ "$result" = completed ]; then break; fi
+            sleep 15
+          done
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52057890018 --jq .conclusion)" = success
+          gh run download 52057890018 -n BV-Client-0.1.2-alpha -D work
+          mv work/BV-Client-0.1.2-alpha.apk client.apk
+          sha256sum client.apk
           adb install client.apk
+          adb shell pm list packages | grep -Fx 'package:io.github.jos3bv.client.alpha2'
       - name: Abrir equipos, ajustes y conexión manual
         run: python3 tests/ui/android.py
       - if: failure()
