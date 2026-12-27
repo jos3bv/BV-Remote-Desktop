@@ -1,0 +1,41 @@
+name: BV · Publicar Alpha 0.1
+on:
+  push:
+    tags: ['v0.1-alpha']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/tags/v0.1-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Comprobar que los componentes corresponden a los probados
+        run: |
+          git diff --exit-code 7b66d2ab4ffba06f27fd7c0ee765d32f5fe09370 HEAD -- host scripts/host.ps1 scripts/test-host.ps1 scripts/pair.ps1 tests/pair
+          git diff --exit-code daae39df6fe63d3e9798c5b9cb882b9f3fedf79d HEAD -- client scripts/client.sh scripts/icon.py NOTICE.md
+      - name: Preparar fuentes
+        run: bash scripts/sources.sh
+      - name: Recuperar los binarios verificados y publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 52051525000 -n BV-Host-0.1-alpha -D out
+          gh run download 52051288861 -n BV-Client-0.1-alpha -D out
+          cd out
+          sha256sum -c <<'DIGESTS'
+          1e05a5502e523e48273c14498d9065413e24b6ecb243bc018494ab88051a919b  BV-Host-0.1-alpha-Setup.exe
+          7044f9709276d26b43294ca74025d7e95d7766722775986df321f3362b1da1b1  BV-Client-0.1-alpha.apk
+          DIGESTS
+          sha256sum BV-* > SHA256SUMS-0.1-alpha.txt
+          gh release create v0.1-alpha --verify-tag --prerelease --title 'BV Remote Desktop · Alpha 0.1' --notes-file ../docs/ALPHA-0.1.md BV-* SHA256SUMS-0.1-alpha.txt
