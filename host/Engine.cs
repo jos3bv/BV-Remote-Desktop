@@ -1,0 +1,140 @@
+// BV Remote Desktop 0.1-alpha · GPL-3.0
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace BV {
+    public sealed class Request {
+        public string id { get; set; }
+        public string address { get; set; }
+        public override string ToString() { return address; }
+    }
+
+    public sealed class Reply {
+        public Request[] pairings { get; set; }
+        public bool status { get; set; }
+    }
+
+    // Own one unprivileged Sunshine process. Audio, frames and input never pass through here.
+    sealed class Engine : IDisposable {
+        readonly Process child;
+        readonly string auth;
+        readonly string certificate;
+        readonly IntPtr job;
+        public bool Exited { get { return child.HasExited; } }
+
+        static string RandomString() {
+            byte[] bytes = new byte[32];
+            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+            return Convert.ToBase64String(bytes);
+        }
+
+        public Engine(string root) {
+            string cfg = Path.Combine(root, "config");
+            certificate = Path.Combine(cfg, @"credentials\cacert.pem");
+            string password = RandomString(), salt = RandomString();
+            auth = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes("bv:" + password));
+            // Match httpcommon.cpp and util::Hex's default order. Never persist the password.
+            using (var sha = SHA256.Create()) {
+                byte[] hash = sha.ComputeHash(Encoding.ASCII.GetBytes(password + salt));
+                Array.Reverse(hash);
+                var record = new { username = "bv", salt, password = BitConverter.ToString(hash).Replace("-", "") };
+                File.WriteAllText(Path.Combine(cfg, "bv-admin.json"), new JavaScriptSerializer().Serialize(record));
+            }
+            job = CreateJobObject(IntPtr.Zero, null);
+            if (job == IntPtr.Zero) throw new InvalidOperationException("No se pudo crear el grupo de procesos.");
+            try {
+                // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, Windows x64. Kill on last handle close.
+                byte[] limits = new byte[144];
+                BitConverter.GetBytes(0x2000).CopyTo(limits, 16);
+                if (!SetInformationJobObject(job, 9, limits, limits.Length))
+                    throw new InvalidOperationException("No se pudo proteger el cierre del motor.");
+                child = Process.Start(new ProcessStartInfo(Path.Combine(root, "sunshine.exe")) {
+                    WorkingDirectory = root, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden
+                });
+                if (!AssignProcessToJobObject(job, child.Handle)) {
+                    child.Kill();
+                    throw new InvalidOperationException("El motor no admite un cierre supervisado.");
+                }
+            } catch {
+                CloseHandle(job);
+                throw;
+            }
+        }
+
+        string Call(string route, object body = null) {
+            if (Exited) throw new IOException("Motor detenido.");
+            var req = (HttpWebRequest)WebRequest.Create("https://127.0.0.1:47990/api/" + route);
+            req.Proxy = null;
+            req.AllowAutoRedirect = false;
+            req.Timeout = req.ReadWriteTimeout = 5000;
+            req.Headers[HttpRequestHeader.Authorization] = auth;
+            byte[] pinned = new X509Certificate2(certificate).RawData;
+            req.ServerCertificateValidationCallback = (sender, cert, chain, errors) =>
+                cert != null && pinned.SequenceEqual(cert.GetRawCertData());
+            if (body != null) {
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                byte[] data = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(body));
+                req.ContentLength = data.Length;
+                using (var stream = req.GetRequestStream()) stream.Write(data, 0, data.Length);
+            }
+            using (var response = (HttpWebResponse)req.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream())) {
+                if (response.StatusCode != HttpStatusCode.OK) throw new IOException("Respuesta local inesperada.");
+                return reader.ReadToEnd();
+            }
+        }
+
+        public Request[] Pending() {
+            var reply = new JavaScriptSerializer().Deserialize<Reply>(Call("pin"));
+            if (reply.pairings == null) throw new IOException("Respuesta de emparejamiento inválida.");
+            return reply.pairings;
+        }
+
+        public bool Pair(string id, string pin) {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(pin, @"\A[0-9]{4}\z")) return false;
+            var data = new { pairing_id = id, pin, name = "BV Client" };
+            return new JavaScriptSerializer().Deserialize<Reply>(Call("pin", data)).status;
+        }
+
+        public bool Revoke() {
+            return new JavaScriptSerializer().Deserialize<Reply>(Call("clients/unpair-all", new { })).status;
+        }
+
+        public bool CheckProfile() {
+            return Call("apps").Contains("BV Desktop") && Pending().Length == 0;
+        }
+
+        public void Dispose() {
+            try {
+                // Signal only the separate console created for this child. The job is the fallback.
+                if (!Exited && AttachConsole(child.Id)) {
+                    try {
+                        if (SetConsoleCtrlHandler(IntPtr.Zero, true) && GenerateConsoleCtrlEvent(0, 0))
+                            child.WaitForExit(6000);
+                    } finally { FreeConsole(); }
+                }
+            } finally {
+                CloseHandle(job);
+                child.Dispose();
+            }
+        }
+
+        [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+        [DllImport("kernel32.dll")] static extern bool FreeConsole();
+        [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+        [DllImport("kernel32.dll")] static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);
+        [DllImport("kernel32.dll")] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr handle, int type, byte[] data, int size);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr handle, IntPtr process);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    }
+}

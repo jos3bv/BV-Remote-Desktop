@@ -1,0 +1,6 @@
+{
+  "env": {},
+  "apps": [
+    { "name": "BV Desktop", "image-path": "desktop.png" }
+  ]
+}

@@ -1,0 +1,26 @@
+name: BV Host · Windows
+on:
+  push:
+    branches: [main]
+    paths: ['host/**', 'scripts/*host.ps1', 'NOTICE.md', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar bandeja y crear instalador
+        run: ./scripts/host.ps1
+      - name: Instalar, comprobar API local y desinstalar
+        run: ./scripts/test-host.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BV-Host-0.1-alpha
+          path: out/BV-Host-0.1-alpha-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
