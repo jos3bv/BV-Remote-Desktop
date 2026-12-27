@@ -1,0 +1,38 @@
+name: BV Client · Prueba en emulador
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tests/ui/**', '.github/workflows/smoke.yml']
+permissions:
+  contents: read
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verificar APK publicado e iniciar dispositivo virtual
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/jos3bv/BV-Remote-Desktop/releases/download/v0.1-alpha/BV-Client-0.1-alpha.apk -o client.apk
+          echo "7044f9709276d26b43294ca74025d7e95d7766722775986df321f3362b1da1b1  client.apk" | sha256sum -c -
+          sdkmanager 'emulator' 'system-images;android-34;default;x86_64'
+          echo no | avdmanager create avd -n bv -k 'system-images;android-34;default;x86_64'
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd bv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics > emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install client.apk
+      - name: Abrir equipos, ajustes y conexión manual
+        run: python3 tests/ui/android.py
+      - if: failure()
+        run: |
+          tail -30 emulator.log || true
+          timeout 10 adb logcat -b crash -d || true
