@@ -1,0 +1,51 @@
+name: BV · Publicar acceso remoto en Windows
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/remote-release.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verificar el origen del instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: "52162607881"
+        run: |
+          set -euo pipefail
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN")
+          jq -e '.conclusion=="success" and .path==".github/workflows/windows.yml" and .head_branch=="main"' <<<"$info"
+          git diff --exit-code "$(jq -r .head_sha <<<"$info")" HEAD -- host NOTICE.md client scripts/host.ps1 scripts/test-host.ps1 scripts/window-host.ps1 scripts/pair.ps1 tests/pair .github/workflows/windows.yml
+          gh run download "$RUN" -n BV-Host-0.2.0-alpha -D out
+          echo "717d59bdc7672f329b6525ac5ccf90efbe24435c903430ad66fd6a84217845a6  out/BV-Host-0.2.0-alpha-Setup.exe" | sha256sum -c -
+      - name: Preparar las fuentes correspondientes
+        run: |
+          bash scripts/sources.sh
+          tar xOf out/BV-Source-0.2.0-alpha.tar.gz ./BV/host/RemoteAccess.cs | cmp - host/RemoteAccess.cs
+      - name: Publicar actualización y sumas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.2.0-alpha
+          cd out
+          sha256sum BV-* > SHA256SUMS-0.2.0-alpha.txt
+          cat SHA256SUMS-0.2.0-alpha.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'BV Host · Alpha 0.2.0' --notes-file ../docs/ALPHA-0.2.0.md BV-* SHA256SUMS-0.2.0-alpha.txt
+          mkdir check
+          for asset in BV-* SHA256SUMS-0.2.0-alpha.txt; do
+            curl --proto '=https' --proto-redir '=https' --retry 4 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" -o "check/$asset"
+            cmp "$asset" "check/$asset"
+          done
+          cd check
+          sha256sum -c SHA256SUMS-0.2.0-alpha.txt

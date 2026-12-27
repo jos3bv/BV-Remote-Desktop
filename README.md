@@ -1,8 +1,8 @@
-# BV Remote Desktop · Host 0.1.1 y Client 0.1.2
+# BV Remote Desktop · Host 0.2.0 y Client 0.1.2
 
-[Actualizar BV Host para Windows](docs/ALPHA-0.1.1.md) · [BV Client para Android](https://github.com/jos3bv/BV-Remote-Desktop/releases/tag/v0.1.2-alpha) · [Botón del S Pen y Administrador de tareas](docs/ALPHA-0.1.2.md)
+[Actualizar BV Host para Windows](docs/ALPHA-0.2.0.md) · [BV Client para Android](https://github.com/jos3bv/BV-Remote-Desktop/releases/tag/v0.1.2-alpha) · [Botón del S Pen y Administrador de tareas](docs/ALPHA-0.1.2.md)
 
-Control de un escritorio Windows x64 desde Android por LAN. Esta versión experimental conserva los motores originales. La transmisión completa y la experiencia con S Pen requieren validación en dispositivos reales.
+Control de un escritorio Windows x64 desde Android por LAN o por [conexión directa desde otra red](docs/ALPHA-0.2.0.md). Esta versión experimental conserva los motores originales. La transmisión completa y la experiencia con S Pen requieren validación en dispositivos reales.
 
 [Auditoría técnica](docs/AUDITORIA.md) · [Pruebas físicas](docs/VALIDACION.md) · [Compilaciones](https://github.com/jos3bv/BV-Remote-Desktop/actions)
 
@@ -17,8 +17,8 @@ Mantén la sesión de Windows abierta. El host funciona como usuario, sin servic
 
 ## Límites de esta entrega
 
-- Usar únicamente en una red privada de confianza. No redirigir puertos ni exponer el equipo a Internet. Se exige cifrado de audio y vídeo. Los anuncios y la identificación inicial por HTTP son visibles en la red. El panel original sigue embebido en Sunshine, con origen de administración restringido al PC. La interfaz de BV no abre un navegador.
-- No incluye servicio de Internet, relé, ajuste continuo de bitrate, reconexión automática propia ni selector gráfico de monitor. Se usa la salida elegida por el motor. No se instalan controladores comerciales ni de mandos.
+- El modo local es el predeterminado. El acceso remoto opcional requiere un router de confianza con IPv4 pública y UPnP temporal. Activarlo expone los servicios de transmisión y la identificación del PC a Internet. Se exige cifrado de audio y vídeo. Los anuncios y la identificación inicial por HTTP son visibles en la red. El panel original sigue embebido en Sunshine, con origen de administración restringido al PC. La interfaz de BV no abre un navegador.
+- No incluye relé, ajuste continuo de bitrate, reconexión automática propia ni selector gráfico de monitor. Se usa la salida elegida por el motor. No se instalan controladores comerciales ni de mandos.
 - La presión, proximidad, inclinación y posición dependen de Android, la negociación del lápiz y Windows Ink. El botón principal ofrece clic derecho en proximidad o comportamiento nativo. Quedan pendientes la calibración, el rechazo de palma propio y los gestos Windows multitáctiles. Hay pantallas y textos heredados de Moonlight, especialmente en otros idiomas.
 
 ## Construir desde el código fuente
