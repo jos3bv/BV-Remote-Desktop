@@ -1,4 +1,6 @@
-# BV Remote Desktop · Alpha 0.1
+# BV Remote Desktop · Host 0.1.1 y Client 0.1
+
+[Actualizar BV Host para Windows](docs/ALPHA-0.1.1.md) · [BV Client para Android](https://github.com/jos3bv/BV-Remote-Desktop/releases/tag/v0.1-alpha)
 
 Control de un escritorio Windows x64 desde Android por LAN. Esta versión experimental conserva los motores originales. La transmisión completa y la experiencia con S Pen requieren validación en dispositivos reales.
 

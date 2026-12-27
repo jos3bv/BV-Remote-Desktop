@@ -1,0 +1,40 @@
+name: BV · Publicar actualización de Windows
+on:
+  push:
+    tags: ['v0.1.1-alpha']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verificar el origen del instalador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: "52055271412"
+        run: |
+          set -euo pipefail
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN")
+          jq -e '.conclusion=="success" and .path==".github/workflows/windows.yml" and .head_branch=="main"' <<<"$info"
+          git diff --exit-code "$(jq -r .head_sha <<<"$info")" HEAD -- host scripts/host.ps1 scripts/test-host.ps1 scripts/window-host.ps1 scripts/pair.ps1 tests/pair .github/workflows/windows.yml
+          gh run download "$RUN" -n BV-Host-0.1.1-alpha -D out
+          echo "1bedee68eb818db2662bd5027fc23eab7a404c44f541445323dffcbdd112685f  out/BV-Host-0.1.1-alpha-Setup.exe" | sha256sum -c -
+      - name: Preparar las fuentes correspondientes
+        run: |
+          bash scripts/sources.sh
+          mv out/BV-Source-0.1-alpha.tar.gz out/BV-Source-0.1.1-alpha.tar.gz
+      - name: Publicar actualización y sumas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          sha256sum BV-* > SHA256SUMS-0.1.1-alpha.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title 'BV Host · Alpha 0.1.1' --notes-file ../docs/ALPHA-0.1.1.md BV-* SHA256SUMS-0.1.1-alpha.txt
