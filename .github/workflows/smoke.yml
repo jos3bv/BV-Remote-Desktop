@@ -23,10 +23,20 @@ jobs:
           curl -fsSL --retry 3 https://github.com/jos3bv/BV-Remote-Desktop/releases/download/v0.1-alpha/BV-Client-0.1-alpha.apk -o client.apk
           echo "7044f9709276d26b43294ca74025d7e95d7766722775986df321f3362b1da1b1  client.apk" | sha256sum -c -
           sdkmanager 'emulator' 'system-images;android-34;default;x86_64'
-          echo no | avdmanager create avd -n bv -k 'system-images;android-34;default;x86_64'
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -f -d pixel -n bv -p "$ANDROID_AVD_HOME/bv.avd" -k 'system-images;android-34;default;x86_64'
+          test -f "$ANDROID_AVD_HOME/bv.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x bv
           sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd bv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics > emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
+          "$ANDROID_HOME/emulator/emulator" -avd bv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > emulator.log 2>&1 &
+          pid=$!
+          for i in {1..60}; do
+            kill -0 "$pid" || exit 1
+            if adb devices | grep -q 'emulator-'; then break; fi
+            sleep 1
+          done
+          timeout 60 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           adb install client.apk
